@@ -10,7 +10,7 @@
       position: absolute; top: 10px; left: 55px; z-index: 1000;
       background: white; padding: 10px 12px; border-radius: 6px;
       box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-      display: flex; flex-direction: column; gap: 6px; width: 220px;
+      display: flex; flex-direction: column; gap: 6px; width: 225px;
     }
     input, select { padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; }
     .legend { font-size: 11px; color: #444; display: flex; gap: 8px; }
@@ -78,37 +78,64 @@
           attribution: '&copy; OpenStreetMap'
         }).addTo(map);
 
-        markersCluster = L.markerClusterGroup();
-        loadPoints();
+        markersCluster = L.markerClusterGroup({
+          chunkedLoading: true,
+          chunkInterval: 100,
+          chunkDelay: 20
+        });
+
+        loadAllPoints();
       } catch (e) {
         console.error(e);
         document.getElementById('stats').innerText = 'Ошибка загрузки карты';
       }
     }
 
-    async function loadPoints() {
+    async function loadAllPoints() {
+      const statsEl = document.getElementById('stats');
+      const pageSize = 1000;
+      let offset = 0;
+      let fetchedData = new Array();
+
       try {
-        const res = await fetch(SUPABASE_URL + '/rest/v1/networks?select=*&limit=10000', {
-          headers: {
-            'apikey': SUPABASE_KEY,
-            'Authorization': 'Bearer ' + SUPABASE_KEY
+        while (true) {
+          statsEl.innerText = 'Загрузка точек: ' + fetchedData.length + '...';
+          const rangeEnd = offset + pageSize - 1;
+          const res = await fetch(SUPABASE_URL + '/rest/v1/networks?select=bssid,ssid,rssi,encryption,lat,lon&order=id.asc', {
+            headers: {
+              'apikey': SUPABASE_KEY,
+              'Authorization': 'Bearer ' + SUPABASE_KEY,
+              'Range': offset + '-' + rangeEnd
+            }
+          });
+
+          if (!res.ok) throw new Error('Ошибка ответа: ' + res.status);
+          const batch = await res.json();
+          fetchedData = fetchedData.concat(batch);
+
+          if (batch.length < pageSize) {
+            break;
           }
-        });
-        if (!res.ok) throw new Error('Ошибка ответа: ' + res.status);
-        allPoints = await res.json();
+          offset += pageSize;
+        }
+
+        allPoints = fetchedData;
         renderMarkers(allPoints);
+
         if (allPoints.length > 0) {
           const last = allPoints[allPoints.length - 1];
           map.setView(new Array(last.lat, last.lon), 14);
         }
       } catch (err) {
         console.error(err);
-        document.getElementById('stats').innerText = 'Ошибка ключей Supabase';
+        statsEl.innerText = 'Ошибка загрузки из базы';
       }
     }
 
     function renderMarkers(points) {
       markersCluster.clearLayers();
+      const markersList = new Array();
+
       points.forEach(function(p) {
         const color = p.rssi > -65 ? 'green' : (p.rssi > -80 ? 'orange' : 'red');
         const marker = L.circleMarker(new Array(p.lat, p.lon), {
@@ -120,8 +147,10 @@
           'Сигнал: ' + p.rssi + ' dBm<br>' +
           'Защита: ' + (p.encryption || 'Неизвестно')
         );
-        markersCluster.addLayer(marker);
+        markersList.push(marker);
       });
+
+      markersCluster.addLayers(markersList);
       map.addLayer(markersCluster);
       document.getElementById('stats').innerText = 'Точек на карте: ' + points.length;
     }
