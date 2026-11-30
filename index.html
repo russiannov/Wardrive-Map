@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Карта Wi-Fi сетей</title>
+  <style>
+    body, html, #map { height: 100%; margin: 0; padding: 0; font-family: sans-serif; }
+    .controls {
+      position: absolute; top: 10px; left: 55px; z-index: 1000;
+      background: white; padding: 10px 12px; border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      display: flex; flex-direction: column; gap: 6px; width: 220px;
+    }
+    input, select { padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; }
+    .legend { font-size: 11px; color: #444; display: flex; gap: 8px; }
+    .dot { height: 8px; width: 8px; border-radius: 50%; display: inline-block; }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <input type="text" id="search" placeholder="Поиск по SSID или MAC..." onkeyup="filterMap()">
+    <select id="rssiFilter" onchange="filterMap()">
+      <option value="-120">Сигнал: любой</option>
+      <option value="-65">Сильный (> -65 dBm)</option>
+      <option value="-80">Средний (> -80 dBm)</option>
+    </select>
+    <div id="stats" style="font-size: 12px; font-weight: bold; color: #333;">Загрузка библиотек...</div>
+    <div class="legend">
+      <span><i class="dot" style="background:green"></i> &gt;-65</span>
+      <span><i class="dot" style="background:orange"></i> -65..-80</span>
+      <span><i class="dot" style="background:red"></i> &lt;-80</span>
+    </div>
+  </div>
+  <div id="map"></div>
+
+  <script>
+    // ВСТАВЬТЕ ВАШИ ДАННЫЕ ИЗ SUPABASE МЕЖДУ КАВЫЧЕК:
+    const SUPABASE_URL = 'https://ehapifgxvpsejnpobgmw.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_IN-PvzTZMps8R9GvQyjeNQ_YCGfKTqt';
+
+    const host = new Array('cdnjs', 'cloudflare', 'com').join('.');
+    const cdn = 'https:/' + '/' + host + '/ajax/libs/';
+
+    const cssList = new Array(
+      cdn + 'leaflet/1.9.4/leaflet.min.css',
+      cdn + 'leaflet.markercluster/1.5.3/MarkerCluster.min.css',
+      cdn + 'leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css'
+    );
+
+    cssList.forEach(function(href) {
+      const el = document.createElement('link');
+      el.rel = 'stylesheet';
+      el.href = href;
+      document.head.appendChild(el);
+    });
+
+    function loadScript(src) {
+      return new Promise(function(resolve, reject) {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.body.appendChild(s);
+      });
+    }
+
+    let map, markersCluster;
+    let allPoints = new Array();
+
+    async function init() {
+      try {
+        await loadScript(cdn + 'leaflet/1.9.4/leaflet.min.js');
+        await loadScript(cdn + 'leaflet.markercluster/1.5.3/leaflet.markercluster.min.js');
+
+        map = L.map('map').setView(new Array(56.3269, 44.0059), 11);
+        L.tileLayer('https:/' + '/{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        markersCluster = L.markerClusterGroup();
+        loadPoints();
+      } catch (e) {
+        console.error(e);
+        document.getElementById('stats').innerText = 'Ошибка загрузки карты';
+      }
+    }
+
+    async function loadPoints() {
+      try {
+        const res = await fetch(SUPABASE_URL + '/rest/v1/networks?select=*&limit=10000', {
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Authorization': 'Bearer ' + SUPABASE_KEY
+          }
+        });
+        if (!res.ok) throw new Error('Ошибка ответа: ' + res.status);
+        allPoints = await res.json();
+        renderMarkers(allPoints);
+        if (allPoints.length > 0) {
+          const last = allPoints[allPoints.length - 1];
+          map.setView(new Array(last.lat, last.lon), 14);
+        }
+      } catch (err) {
+        console.error(err);
+        document.getElementById('stats').innerText = 'Ошибка ключей Supabase';
+      }
+    }
+
+    function renderMarkers(points) {
+      markersCluster.clearLayers();
+      points.forEach(function(p) {
+        const color = p.rssi > -65 ? 'green' : (p.rssi > -80 ? 'orange' : 'red');
+        const marker = L.circleMarker(new Array(p.lat, p.lon), {
+          radius: 7, fillColor: color, color: '#000', weight: 1, fillOpacity: 0.85
+        });
+        marker.bindPopup(
+          '<b>' + (p.ssid || '<i>Скрытая сеть</i>') + '</b><br>' +
+          'MAC: ' + p.bssid + '<br>' +
+          'Сигнал: ' + p.rssi + ' dBm<br>' +
+          'Защита: ' + (p.encryption || 'Неизвестно')
+        );
+        markersCluster.addLayer(marker);
+      });
+      map.addLayer(markersCluster);
+      document.getElementById('stats').innerText = 'Точек на карте: ' + points.length;
+    }
+
+    function filterMap() {
+      const q = document.getElementById('search').value.toLowerCase();
+      const minRssi = parseInt(document.getElementById('rssiFilter').value, 10);
+      const filtered = allPoints.filter(function(p) {
+        const matchText = (p.ssid || '').toLowerCase().includes(q) || (p.bssid || '').toLowerCase().includes(q);
+        const matchRssi = (p.rssi || -100) >= minRssi;
+        return matchText && matchRssi;
+      });
+      renderMarkers(filtered);
+    }
+
+    init();
+  </script>
+</body>
+</html>
