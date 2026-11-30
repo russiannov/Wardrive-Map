@@ -3,17 +3,41 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Карта Wi-Fi сетей</title>
+  <title>Карта Wi-Fi сетей (Закрытый доступ)</title>
   <style>
-    body, html, #map { height: 100%; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+    body, html, #map { height: 100%; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; background: #1e1e2f; }
+    
+    #login-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(20, 22, 34, 0.96); z-index: 9999;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .login-box {
+      background: #fff; padding: 28px 32px; border-radius: 10px;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.4); width: 320px; text-align: center;
+    }
+    .login-box h2 { margin: 0 0 8px; font-size: 20px; color: #222; }
+    .login-box p { margin: 0 0 18px; font-size: 13px; color: #666; }
+    .login-box input {
+      width: 100%; padding: 10px 12px; margin-bottom: 12px;
+      border: 1px solid #ccc; border-radius: 6px; font-size: 14px; box-sizing: border-box;
+    }
+    .login-box button {
+      width: 100%; padding: 10px; background: #1a73e8; color: #fff;
+      border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .login-box button:hover { background: #1557b0; }
+    #login-error { color: #d93025; font-size: 12.5px; margin-top: 10px; min-height: 18px; }
+
     .panel {
       position: absolute; z-index: 1000;
       background: rgba(255, 255, 255, 0.96);
       padding: 12px 14px; border-radius: 8px;
       box-shadow: 0 2px 10px rgba(0,0,0,0.22);
       font-size: 13px; color: #222;
+      display: none;
     }
-    .panel-left-top { top: 12px; left: 55px; width: 270px; display: flex; flex-direction: column; gap: 10px; }
+    .panel-left-top { top: 12px; left: 55px; width: 270px; flex-direction: column; gap: 10px; }
     .panel-right-top { top: 12px; right: 12px; width: 215px; }
     .panel-left-bottom { bottom: 20px; left: 12px; width: 220px; font-size: 12px; }
 
@@ -38,6 +62,8 @@
       color: #1a73e8; transition: background 0.15s;
     }
     .btn:hover { background: #eef3fc; border-color: #1a73e8; }
+    .btn-logout { color: #d93025; border-color: #f1c0bd; padding: 3px 8px; font-size: 11px; flex: 0; }
+    .btn-logout:hover { background: #fce8e6; border-color: #d93025; }
 
     .status-line {
       border-top: 1px solid #eee; padding-top: 8px;
@@ -45,7 +71,7 @@
       font-size: 11px; color: #666;
     }
 
-    .panel-title { font-weight: 600; font-size: 13px; margin-bottom: 8px; padding-bottom: 5px; border-bottom: 1px solid #eee; }
+    .panel-title { font-weight: 600; font-size: 13px; margin-bottom: 8px; padding-bottom: 5px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; }
     .layer-item { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; cursor: pointer; user-select: none; font-size: 12.5px; }
     .layer-item input { cursor: pointer; margin: 0; }
 
@@ -57,7 +83,18 @@
 </head>
 <body>
 
-  <div class="panel panel-left-top">
+  <div id="login-overlay">
+    <div class="login-box">
+      <h2>Вход в систему</h2>
+      <p>Закрытый доступ к карте вардрайва</p>
+      <input type="email" id="login-email" placeholder="Email" autocomplete="username">
+      <input type="password" id="login-pass" placeholder="Пароль" autocomplete="current-password" onkeyup="if(event.key==='Enter') doLogin()">
+      <button id="login-btn" onclick="doLogin()">Войти</button>
+      <div id="login-error"></div>
+    </div>
+  </div>
+
+  <div class="panel panel-left-top" id="panel-left">
     <div class="search-wrap">
       <input type="text" id="search" placeholder="Поиск по SSID, MAC или Flock" oninput="applyFilters()">
       <button class="clear-btn" onclick="clearSearch()" title="Очистить">X</button>
@@ -74,17 +111,18 @@
     <div class="btn-group">
       <button class="btn" onclick="exportCSV()">Экспорт CSV</button>
       <button class="btn" onclick="exportKML()">Экспорт KML</button>
+      <button class="btn btn-logout" onclick="doLogout()" title="Выйти из аккаунта">Выйти</button>
     </div>
 
     <div class="status-line">
-      <span id="updateStatus">Загрузка...</span>
+      <span id="updateStatus">Ожидание входа...</span>
       <label style="cursor: pointer; display: flex; align-items: center; gap: 4px; color: #333;">
         <input type="checkbox" id="autoRefresh" onchange="toggleAutoRefresh()"> Авто (10с)
       </label>
     </div>
   </div>
 
-  <div class="panel panel-right-top">
+  <div class="panel panel-right-top" id="panel-right">
     <div class="panel-title">Слои карты</div>
     <label class="layer-item"><input type="checkbox" id="chk-flock" checked onchange="applyFilters()"> Flock Camera (<span id="cnt-flock">0</span>)</label>
     <label class="layer-item"><input type="checkbox" id="chk-wifi24" checked onchange="applyFilters()"> Wi-Fi 2.4 ГГц (<span id="cnt-wifi24">0</span>)</label>
@@ -94,7 +132,7 @@
     <label class="layer-item" style="margin-bottom: 0;"><input type="checkbox" id="chk-gps" checked onchange="toggleTrack()"> Трек маршрута (GPS)</label>
   </div>
 
-  <div class="panel panel-left-bottom">
+  <div class="panel panel-left-bottom" id="panel-legend">
     <div class="panel-title">Обозначения на карте</div>
     <div class="legend-item"><i class="dot dot-flock"></i> Flock Camera / Камеры</div>
     <div class="legend-item"><i class="dot" style="background: #e53935;"></i> Wi-Fi 2.4 ГГц (защищённый)</div>
@@ -107,9 +145,9 @@
   <div id="map"></div>
 
   <script>
-    // ВСТАВЬТЕ ВАШ ПОЛНЫЙ PROJECT URL ИЗ SUPABASE МЕЖДУ КАВЫЧЕК:
     const SUPABASE_URL = 'https://ehapifgxvpsejnpobgmw.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_IN-PvzTZMps8R9GvQyjeNQ_YCGfKTqt';
+    const STORAGE_KEY = 'wardrive_sb_session';
 
     const host = new Array('cdnjs', 'cloudflare', 'com').join('.');
     const cdn = 'https:/' + '/' + host + '/ajax/libs/';
@@ -142,15 +180,18 @@
     let filteredPoints = new Array();
     let firstLoad = true;
     let refreshTimer = null;
+    let mapInitialized = false;
+    let accessToken = null;
 
     const FLOCK_PREFIXES = new Array('58:8E:81', 'CC:CC:CC', 'EC:1B:BD', '90:35:EA', '04:0D:84', 'F0:82:C0', '1C:34:F1', '38:5B:44', '94:34:69', 'B4:E3:F9');
 
     function isOpenWifi(enc) {
       if (!enc) return true;
-      const e = enc.toUpperCase().trim();
-      if (e === '' || e === 'OPEN' || e === 'NONE' || e === '[ESS]' || e === '[]') return true;
-      const hasSecurity = e.includes('WPA') || e.includes('WEP') || e.includes('PSK') || e.includes('EAP') || e.includes('SAE') || e.includes('OWE');
-      return !hasSecurity;
+      const e = enc.toUpperCase();
+      if (e.includes('WPA') || e.includes('WEP') || e.includes('PSK') || e.includes('EAP') || e.includes('SAE') || e.includes('OWE')) {
+        return false;
+      }
+      return true;
     }
 
     function classifyPoint(p) {
@@ -177,32 +218,148 @@
       return 'wifi24';
     }
 
-    async function init() {
+    async function doLogin() {
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-pass').value;
+      const errEl = document.getElementById('login-error');
+      const btn = document.getElementById('login-btn');
+
+      if (!email || !password) {
+        errEl.innerText = 'Введите Email и пароль';
+        return;
+      }
+
+      errEl.innerText = '';
+      btn.disabled = true;
+      btn.innerText = 'Проверка...';
+
       try {
-        await loadScript(cdn + 'leaflet/1.9.4/leaflet.min.js');
-        await loadScript(cdn + 'leaflet.markercluster/1.5.3/leaflet.markercluster.min.js');
-
-        map = L.map('map').setView(new Array(56.3269, 44.0059), 11);
-        L.tileLayer('https:/' + '/{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '&copy; OpenStreetMap'
-        }).addTo(map);
-
-        markersCluster = L.markerClusterGroup({
-          chunkedLoading: true,
-          chunkInterval: 100,
-          chunkDelay: 20
+        const res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+          method: 'POST',
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ email: email, password: password })
         });
 
-        trackLayerGroup = L.layerGroup().addTo(map);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error_description || data.msg || 'Неверный логин или пароль');
+        }
 
-        loadAllPoints();
-      } catch (e) {
-        console.error(e);
-        document.getElementById('updateStatus').innerText = 'Ошибка загрузки карты';
+        accessToken = data.access_token;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          access_token: data.access_token,
+          refresh_token: data.refresh_token,
+          expires_at: Math.floor(Date.now() / 1000) + (data.expires_in || 3600)
+        }));
+
+        showAuthorizedUI();
+      } catch (err) {
+        errEl.innerText = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Войти';
       }
     }
 
+    async function refreshSession(refreshToken) {
+      try {
+        const res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST',
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ refresh_token: refreshToken })
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        accessToken = data.access_token;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          access_token: data.access_token,
+          refresh_token: data.refresh_token,
+          expires_at: Math.floor(Date.now() / 1000) + (data.expires_in || 3600)
+        }));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function doLogout() {
+      localStorage.removeItem(STORAGE_KEY);
+      accessToken = null;
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
+      document.getElementById('autoRefresh').checked = false;
+      document.getElementById('panel-left').style.display = 'none';
+      document.getElementById('panel-right').style.display = 'none';
+      document.getElementById('panel-legend').style.display = 'none';
+      document.getElementById('login-overlay').style.display = 'flex';
+      if (markersCluster) markersCluster.clearLayers();
+      if (trackLayerGroup) trackLayerGroup.clearLayers();
+      allPoints = new Array();
+    }
+
+    async function showAuthorizedUI() {
+      document.getElementById('login-overlay').style.display = 'none';
+      document.getElementById('panel-left').style.display = 'flex';
+      document.getElementById('panel-right').style.display = 'block';
+      document.getElementById('panel-legend').style.display = 'block';
+
+      if (!mapInitialized) {
+        await initMap();
+        mapInitialized = true;
+      }
+      loadAllPoints();
+    }
+
+    async function checkSavedAuth() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      try {
+        const session = JSON.parse(raw);
+        const now = Math.floor(Date.now() / 1000);
+        if (session.expires_at && session.expires_at > now + 60) {
+          accessToken = session.access_token;
+          showAuthorizedUI();
+        } else if (session.refresh_token) {
+          const ok = await refreshSession(session.refresh_token);
+          if (ok) {
+            showAuthorizedUI();
+          } else {
+            localStorage.removeItem(STORAGE_KEY);
+          }
+        }
+      } catch (e) {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    }
+
+    async function initMap() {
+      await loadScript(cdn + 'leaflet/1.9.4/leaflet.min.js');
+      await loadScript(cdn + 'leaflet.markercluster/1.5.3/leaflet.markercluster.min.js');
+
+      map = L.map('map').setView(new Array(56.6889, 44.1916), 12);
+      L.tileLayer('https:/' + '/{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+
+      markersCluster = L.markerClusterGroup({
+        chunkedLoading: true,
+        chunkInterval: 100,
+        chunkDelay: 20
+      });
+
+      trackLayerGroup = L.layerGroup().addTo(map);
+    }
+
     async function loadAllPoints() {
+      if (!accessToken) return;
       const statusEl = document.getElementById('updateStatus');
       const pageSize = 1000;
       let offset = 0;
@@ -214,10 +371,22 @@
           const res = await fetch(SUPABASE_URL + '/rest/v1/networks?select=id,bssid,ssid,rssi,encryption,channel,frequency,type,lat,lon,first_seen,created_at&order=id.asc', {
             headers: {
               'apikey': SUPABASE_KEY,
-              'Authorization': 'Bearer ' + SUPABASE_KEY,
+              'Authorization': 'Bearer ' + accessToken,
               'Range': offset + '-' + rangeEnd
             }
           });
+
+          if (res.status === 401 || res.status === 403) {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+              const s = JSON.parse(raw);
+              if (s.refresh_token && await refreshSession(s.refresh_token)) {
+                return loadAllPoints();
+              }
+            }
+            doLogout();
+            return;
+          }
 
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const batch = await res.json();
@@ -240,7 +409,7 @@
         document.getElementById('cnt-ble').innerText = counts.ble;
 
         allPoints = fetchedData;
-        updateTrackLines();
+        buildSegmentedTrack();
         applyFilters();
 
         const now = new Date();
@@ -254,11 +423,11 @@
         }
       } catch (err) {
         console.error(err);
-        statusEl.innerText = 'Ошибка связи с базой';
+        statusEl.innerText = 'Ошибка загрузки данных';
       }
     }
 
-    function distMeters(lat1, lon1, lat2, lon2) {
+    function getDistanceMeters(lat1, lon1, lat2, lon2) {
       const R = 6371000;
       const dLat = (lat2 - lat1) * Math.PI / 180;
       const dLon = (lon2 - lon1) * Math.PI / 180;
@@ -268,55 +437,59 @@
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    function parseTimeMs(tStr) {
-      if (!tStr) return null;
-      const d = new Date(tStr.replace(' ', 'T'));
-      return isNaN(d.getTime()) ? null : d.getTime();
+    function parseTimeMs(str) {
+      if (!str) return null;
+      const t = Date.parse(str.replace(' ', 'T'));
+      return isNaN(t) ? null : t;
     }
 
-    function updateTrackLines() {
+    function buildSegmentedTrack() {
       trackLayerGroup.clearLayers();
       if (allPoints.length < 2) return;
 
       const sorted = allPoints.slice().sort(function(a, b) {
-        const ta = parseTimeMs(a.first_seen || a.created_at) || a.id;
-        const tb = parseTimeMs(b.first_seen || b.created_at) || b.id;
+        const ta = parseTimeMs(a.first_seen) || parseTimeMs(a.created_at) || a.id;
+        const tb = parseTimeMs(b.first_seen) || parseTimeMs(b.created_at) || b.id;
         return ta - tb;
       });
 
-      let segments = new Array();
-      let currentSeg = new Array(new Array(sorted[0].lat, sorted[0].lon));
+      let currentSegment = new Array();
+      let prevPt = null;
+      let prevTime = null;
 
-      for (let i = 1; i < sorted.length; i++) {
-        const prev = sorted[i - 1];
-        const curr = sorted[i];
-        const d = distMeters(prev.lat, prev.lon, curr.lat, curr.lon);
-        const tPrev = parseTimeMs(prev.first_seen || prev.created_at);
-        const tCurr = parseTimeMs(curr.first_seen || curr.created_at);
-        const dtSec = (tPrev && tCurr) ? Math.abs(tCurr - tPrev) / 1000 : 0;
+      sorted.forEach(function(p) {
+        const curTime = parseTimeMs(p.first_seen);
+        let breakTrack = false;
 
-        if (d > 300 || dtSec > 180) {
-          if (currentSeg.length > 1) segments.push(currentSeg);
-          currentSeg = new Array(new Array(curr.lat, curr.lon));
-        } else if (d > 1) {
-          currentSeg.push(new Array(curr.lat, curr.lon));
+        if (prevPt) {
+          const dist = getDistanceMeters(prevPt.lat, prevPt.lon, p.lat, p.lon);
+          if (dist > 300) breakTrack = true;
+          if (curTime && prevTime && Math.abs(curTime - prevTime) > 180000) breakTrack = true;
         }
-      }
-      if (currentSeg.length > 1) segments.push(currentSeg);
 
-      segments.forEach(function(seg) {
-        L.polyline(seg, {
-          color: '#e53935',
-          weight: 3,
-          opacity: 0.75
-        }).addTo(trackLayerGroup);
+        if (breakTrack) {
+          if (currentSegment.length > 1) {
+            L.polyline(currentSegment, { color: '#e53935', weight: 3, opacity: 0.75 }).addTo(trackLayerGroup);
+          }
+          currentSegment = new Array();
+        }
+
+        if (!prevPt || prevPt.lat !== p.lat || prevPt.lon !== p.lon) {
+          currentSegment.push(new Array(p.lat, p.lon));
+        }
+
+        prevPt = p;
+        prevTime = curTime;
       });
 
+      if (currentSegment.length > 1) {
+        L.polyline(currentSegment, { color: '#e53935', weight: 3, opacity: 0.75 }).addTo(trackLayerGroup);
+      }
       toggleTrack();
     }
 
     function toggleTrack() {
-      if (!trackLayerGroup) return;
+      if (!trackLayerGroup || !map) return;
       const showGps = document.getElementById('chk-gps').checked;
       if (showGps) {
         if (!map.hasLayer(trackLayerGroup)) map.addLayer(trackLayerGroup);
@@ -364,48 +537,21 @@
     function createPopupNode(p) {
       const div = document.createElement('div');
       div.style.lineHeight = '1.45';
-      div.style.fontSize = '12.5px';
-
-      const bSsid = document.createElement('b');
-      bSsid.innerText = 'SSID: ';
-      div.appendChild(bSsid);
-      div.appendChild(document.createTextNode(p.ssid || '<Скрытая сеть>'));
+      const title = document.createElement('b');
+      title.innerText = p.ssid || 'Скрытая сеть';
+      div.appendChild(title);
       div.appendChild(document.createElement('br'));
-
-      const bMac = document.createElement('b');
-      bMac.innerText = 'MAC: ';
-      div.appendChild(bMac);
-      div.appendChild(document.createTextNode(p.bssid));
+      div.appendChild(document.createTextNode('MAC: ' + p.bssid));
       div.appendChild(document.createElement('br'));
-
-      const bType = document.createElement('b');
-      bType.innerText = 'Тип: ';
-      div.appendChild(bType);
-      const typeLabel = p._cat === 'ble' ? 'Bluetooth LE' : (p._cat === 'flock' ? 'Flock Camera' : 'Wi-Fi');
-      div.appendChild(document.createTextNode(typeLabel));
+      const typeLabel = (p._cat === 'ble') ? 'Bluetooth LE' : (p.type || 'Wi-Fi');
+      div.appendChild(document.createTextNode('Тип: ' + typeLabel));
       div.appendChild(document.createElement('br'));
-
-      const bAuth = document.createElement('b');
-      bAuth.innerText = 'Защита: ';
-      div.appendChild(bAuth);
-      div.appendChild(document.createTextNode(p.encryption || 'OPEN'));
+      div.appendChild(document.createTextNode('Защита: ' + (p.encryption || 'OPEN')));
       div.appendChild(document.createElement('br'));
-
-      const bCh = document.createElement('b');
-      bCh.innerText = 'Канал: ';
-      div.appendChild(bCh);
-      div.appendChild(document.createTextNode((p.channel !== null && p.channel !== undefined ? p.channel : '0') + ' | '));
-      const bSig = document.createElement('b');
-      bSig.innerText = 'Сигнал: ';
-      div.appendChild(bSig);
-      div.appendChild(document.createTextNode(p.rssi + ' dBm'));
+      const chText = (p.channel && p.channel > 0) ? p.channel : '—';
+      div.appendChild(document.createTextNode('Канал: ' + chText + ' | Сигнал: ' + p.rssi + ' dBm'));
       div.appendChild(document.createElement('br'));
-
-      const bTime = document.createElement('b');
-      bTime.innerText = 'Время: ';
-      div.appendChild(bTime);
-      div.appendChild(document.createTextNode(p.first_seen || p.created_at || '—'));
-
+      div.appendChild(document.createTextNode('Время: ' + (p.first_seen || p.created_at || '—')));
       return div;
     }
 
@@ -466,8 +612,10 @@
       const header = 'MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,Type\n';
       const rows = filteredPoints.map(function(p) {
         const safeSsid = '"' + (p.ssid || '').replace(/"/g, '""') + '"';
-        const safeAuth = '"' + (p.encryption || '').replace(/"/g, '""') + '"';
-        return new Array(p.bssid, safeSsid, safeAuth, p.first_seen || '', p.channel || 0, p.frequency || '', p.rssi, p.lat, p.lon, p.type || '').join(',');
+        return new Array(
+          p.bssid, safeSsid, p.encryption || '', p.first_seen || '',
+          p.channel || 0, p.frequency || 0, p.rssi, p.lat, p.lon, p.type || ''
+        ).join(',');
       }).join('\n');
       downloadFile(header + rows, 'wardrive_export.csv', 'text/csv;charset=utf-8;');
     }
@@ -477,24 +625,24 @@
       const gt = '\x3e';
       const placemarks = filteredPoints.map(function(p) {
         const name = (p.ssid || p.bssid).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const desc = 'MAC: ' + p.bssid + ' | RSSI: ' + p.rssi + ' dBm | Auth: ' + (p.encryption || 'OPEN');
+        const desc = 'MAC: ' + p.bssid + ' | RSSI: ' + p.rssi + ' dBm | Auth: ' + (p.encryption || 'OPEN') + ' | Time: ' + (p.first_seen || '');
         return lt + 'Placemark' + gt +
-               lt + 'name' + gt + name + lt + '/name' + gt +
-               lt + 'description' + gt + desc + lt + '/description' + gt +
-               lt + 'Point' + gt + lt + 'coordinates' + gt + p.lon + ',' + p.lat + ',0' + lt + '/coordinates' + gt + lt + '/Point' + gt +
-               lt + '/Placemark' + gt;
+          lt + 'name' + gt + name + lt + '/name' + gt +
+          lt + 'description' + gt + desc + lt + '/description' + gt +
+          lt + 'Point' + gt + lt + 'coordinates' + gt + p.lon + ',' + p.lat + ',0' + lt + '/coordinates' + gt + lt + '/Point' + gt +
+          lt + '/Placemark' + gt;
       }).join('\n');
 
       const kml = lt + '?xml version="1.0" encoding="UTF-8"?' + gt + '\n' +
-                  lt + 'kml xmlns="http://www.opengis.net/kml/2.2"' + gt + '\n' +
-                  lt + 'Document' + gt + lt + 'name' + gt + 'Wardrive Export' + lt + '/name' + gt + '\n' +
-                  placemarks + '\n' +
-                  lt + '/Document' + gt + '\n' +
-                  lt + '/kml' + gt;
+        lt + 'kml xmlns="http://www.opengis.net/kml/2.2"' + gt + '\n' +
+        lt + 'Document' + gt + lt + 'name' + gt + 'Wardrive Export' + lt + '/name' + gt + '\n' +
+        placemarks + '\n' +
+        lt + '/Document' + gt + '\n' +
+        lt + '/kml' + gt;
       downloadFile(kml, 'wardrive_export.kml', 'application/vnd.google-earth.kml+xml');
     }
 
-    init();
+    checkSavedAuth();
   </script>
 </body>
 </html>
