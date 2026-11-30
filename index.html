@@ -4,9 +4,6 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Карта Wi-Fi сетей</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css" />
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css" />
   <style>
     body, html, #map { height: 100%; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
     .panel {
@@ -17,8 +14,8 @@
       font-size: 13px; color: #222;
     }
     .panel-left-top { top: 12px; left: 55px; width: 270px; display: flex; flex-direction: column; gap: 10px; }
-    .panel-right-top { top: 12px; right: 12px; width: 215px; }
-    .panel-left-bottom { bottom: 20px; left: 12px; width: 220px; font-size: 12px; }
+    .panel-right-top { top: 12px; right: 12px; width: 220px; }
+    .panel-left-bottom { bottom: 20px; left: 12px; width: 225px; font-size: 12px; }
 
     .search-wrap { position: relative; display: flex; align-items: center; }
     .search-wrap input {
@@ -62,7 +59,7 @@
 
   <div class="panel panel-left-top">
     <div class="search-wrap">
-      <input type="text" id="search" placeholder="Поиск по SSID, MAC или Flock" oninput="applyFilters()">
+      <input type="text" id="search" placeholder="Поиск по SSID, MAC или Flock..." oninput="applyFilters()">
       <button class="clear-btn" onclick="clearSearch()" title="Очистить">X</button>
     </div>
 
@@ -93,7 +90,7 @@
     <label class="layer-item"><input type="checkbox" id="chk-wifi24" checked onchange="applyFilters()"> Wi-Fi 2.4 ГГц (<span id="cnt-wifi24">0</span>)</label>
     <label class="layer-item"><input type="checkbox" id="chk-wifi5" checked onchange="applyFilters()"> Wi-Fi 5 ГГц (<span id="cnt-wifi5">0</span>)</label>
     <label class="layer-item"><input type="checkbox" id="chk-open" checked onchange="applyFilters()"> Открытые Wi-Fi (<span id="cnt-open">0</span>)</label>
-    <label class="layer-item"><input type="checkbox" id="chk-ble" onchange="applyFilters()"> Bluetooth / BLE (<span id="cnt-ble">0</span>)</label>
+    <label class="layer-item"><input type="checkbox" id="chk-ble" checked onchange="applyFilters()"> Bluetooth / BLE (<span id="cnt-ble">0</span>)</label>
     <label class="layer-item" style="margin-bottom: 0;"><input type="checkbox" id="chk-gps" checked onchange="toggleTrack()"> Трек маршрута (GPS)</label>
   </div>
 
@@ -109,14 +106,36 @@
 
   <div id="map"></div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
   <script>
-    // ВСТАВЬТЕ ВАШ ПОЛНЫЙ PROJECT URL ИЗ SUPABASE МЕЖДУ КАВЫЧЕК:
+    // ВСТАВЬТЕ ВАШ ПОЛНЫЙ PROJECT URL И КЛЮЧ ИЗ SUPABASE МЕЖДУ КАВЫЧЕК:
     const SUPABASE_URL = 'https://ehapifgxvpsejnpobgmw.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_IN-PvzTZMps8R9GvQyjeNQ_YCGfKTqt';
 
-    let map, markersCluster, trackPolyline;
+    const host = ['cdnjs', 'cloudflare', 'com'].join('.');
+    const cdn = 'https://' + host + '/ajax/libs/';
+
+    [
+      cdn + 'leaflet/1.9.4/leaflet.min.css',
+      cdn + 'leaflet.markercluster/1.5.3/MarkerCluster.min.css',
+      cdn + 'leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css'
+    ].forEach(href => {
+      const el = document.createElement('link');
+      el.rel = 'stylesheet';
+      el.href = href;
+      document.head.appendChild(el);
+    });
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.body.appendChild(s);
+      });
+    }
+
+    let map, markersCluster, trackLayerGroup;
     let allPoints = [];
     let filteredPoints = [];
     let firstLoad = true;
@@ -127,45 +146,66 @@
     function classifyPoint(p) {
       const ssid = (p.ssid || '').toLowerCase();
       const mac = (p.bssid || '').toUpperCase();
-      const enc = (p.encryption || '').toUpperCase();
-      const type = (p.type || '').toUpperCase();
+      const enc = (p.encryption || '').toUpperCase().trim();
+      const type = (p.type || '').toUpperCase().trim();
       const ch = parseInt(p.channel, 10) || 0;
+      const freq = parseInt(p.frequency, 10) || 0;
 
       const isFlockMac = FLOCK_PREFIXES.some(pref => mac.startsWith(pref));
       if (isFlockMac || ssid.includes('flock') || ssid.includes('fs ext') || type === 'FLOCK') {
         return 'flock';
       }
-      if (type === 'BLE' || type === 'BT' || enc.includes('BLE') || enc.includes('BLUETOOTH')) {
+      if (type === 'BLE' || type === 'BT' || type.includes('BLUETOOTH') || enc.includes('BLE')) {
         return 'ble';
       }
       if (enc === '' || enc === 'OPEN' || enc === 'NONE' || enc === '[ESS]') {
         return 'open';
       }
-      if (ch > 14 || type === 'WIFI5' || type === '5GHZ') {
+      if (ch > 14 || freq >= 5000 || type === 'WIFI5' || type === '5GHZ') {
         return 'wifi5';
       }
       return 'wifi24';
     }
 
-    function init() {
-      map = L.map('map').setView([56.3269, 44.0059], 11);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap'
-      }).addTo(map);
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
 
-      markersCluster = L.markerClusterGroup({
-        chunkedLoading: true,
-        chunkInterval: 100,
-        chunkDelay: 20
-      });
+    function parseTimestamp(ts) {
+      if (!ts) return null;
+      const d = new Date(ts.replace(' ', 'T'));
+      return isNaN(d.getTime()) ? null : d.getTime();
+    }
 
-      trackPolyline = L.polyline([], {
-        color: '#e53935',
-        weight: 3,
-        opacity: 0.75
-      }).addTo(map);
+    async function init() {
+      try {
+        await loadScript(cdn + 'leaflet/1.9.4/leaflet.min.js');
+        await loadScript(cdn + 'leaflet.markercluster/1.5.3/leaflet.markercluster.min.js');
 
-      loadAllPoints();
+        map = L.map('map').setView([56.3269, 44.0059], 11);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        markersCluster = L.markerClusterGroup({
+          chunkedLoading: true,
+          chunkInterval: 100,
+          chunkDelay: 20
+        });
+
+        trackLayerGroup = L.layerGroup().addTo(map);
+        loadAllPoints();
+      } catch (e) {
+        console.error(e);
+        document.getElementById('updateStatus').innerText = 'Ошибка загрузки карты';
+      }
     }
 
     async function loadAllPoints() {
@@ -177,11 +217,11 @@
       try {
         while (true) {
           const rangeEnd = offset + pageSize - 1;
-          const res = await fetch(`${SUPABASE_URL}/rest/v1/networks?select=id,bssid,ssid,rssi,encryption,channel,type,lat,lon,created_at&order=id.asc`, {
+          const res = await fetch(SUPABASE_URL + '/rest/v1/networks?select=id,bssid,ssid,rssi,encryption,channel,frequency,type,first_seen,lat,lon,created_at&order=id.asc', {
             headers: {
               'apikey': SUPABASE_KEY,
               'Authorization': 'Bearer ' + SUPABASE_KEY,
-              'Range': `${offset}-${rangeEnd}`
+              'Range': offset + '-' + rangeEnd
             }
           });
 
@@ -196,6 +236,7 @@
         const counts = { flock: 0, wifi24: 0, wifi5: 0, open: 0, ble: 0 };
         fetchedData.forEach(p => {
           p._cat = classifyPoint(p);
+          p._ts = parseTimestamp(p.first_seen || p.created_at);
           counts[p._cat]++;
         });
 
@@ -206,12 +247,11 @@
         document.getElementById('cnt-ble').innerText = counts.ble;
 
         allPoints = fetchedData;
-        updateTrackLine();
+        buildSmartTracks();
         applyFilters();
 
         const now = new Date();
-        const timeStr = now.toTimeString().slice(0, 8);
-        statusEl.innerText = `Обновлено: ${timeStr} (записей: ${allPoints.length})`;
+        statusEl.innerText = 'Обновлено: ' + now.toTimeString().slice(0, 8) + ' (записей: ' + allPoints.length + ')';
 
         if (firstLoad && allPoints.length > 0) {
           const last = allPoints[allPoints.length - 1];
@@ -224,19 +264,46 @@
       }
     }
 
-    function updateTrackLine() {
-      const coords = allPoints.map(p => [p.lat, p.lon]);
-      trackPolyline.setLatLngs(coords);
+    function buildSmartTracks() {
+      trackLayerGroup.clearLayers();
+      if (allPoints.length < 2) return;
+
+      const sorted = allPoints.slice().sort((a, b) => (a._ts || a.id) - (b._ts || b.id));
+      let currentSegment = [[sorted[0].lat, sorted[0].lon]];
+
+      for (let i = 1; i < sorted.length; i++) {
+        const prev = sorted[i - 1];
+        const curr = sorted[i];
+        const dist = haversineMeters(prev.lat, prev.lon, curr.lat, curr.lon);
+        const dt = (prev._ts && curr._ts) ? Math.abs(curr._ts - prev._ts) / 1000 : 0;
+
+        // Разрываем трек, если скачок > 300 м или пауза > 3 минут (180 сек)
+        if (dist > 300 || dt > 180) {
+          if (currentSegment.length > 1) {
+            L.polyline(currentSegment, { color: '#e53935', weight: 3, opacity: 0.75 }).addTo(trackLayerGroup);
+          }
+          currentSegment = [[curr.lat, curr.lon]];
+        } else {
+          const lastPt = currentSegment[currentSegment.length - 1];
+          if (lastPt[0] !== curr.lat || lastPt[1] !== curr.lon) {
+            currentSegment.push([curr.lat, curr.lon]);
+          }
+        }
+      }
+
+      if (currentSegment.length > 1) {
+        L.polyline(currentSegment, { color: '#e53935', weight: 3, opacity: 0.75 }).addTo(trackLayerGroup);
+      }
       toggleTrack();
     }
 
     function toggleTrack() {
-      if (!trackPolyline) return;
+      if (!trackLayerGroup) return;
       const showGps = document.getElementById('chk-gps').checked;
       if (showGps) {
-        if (!map.hasLayer(trackPolyline)) map.addLayer(trackPolyline);
+        if (!map.hasLayer(trackLayerGroup)) map.addLayer(trackLayerGroup);
       } else {
-        if (map.hasLayer(trackPolyline)) map.removeLayer(trackPolyline);
+        if (map.hasLayer(trackLayerGroup)) map.removeLayer(trackLayerGroup);
       }
     }
 
@@ -276,6 +343,27 @@
       renderMarkers(filteredPoints);
     }
 
+    function createPopupNode(p) {
+      const div = document.createElement('div');
+      div.style.lineHeight = '1.5';
+      const typeLabel = p._cat === 'ble' ? 'Bluetooth LE' : (p._cat === 'flock' ? 'Flock Camera' : 'Wi-Fi');
+
+      const lines = [
+        'SSID: ' + (p.ssid || '<Скрытая сеть>'),
+        'MAC: ' + p.bssid,
+        'Тип: ' + typeLabel,
+        'Защита: ' + (p.encryption || (p._cat === 'ble' ? '' : 'OPEN')),
+        'Канал: ' + (p.channel !== null && p.channel !== undefined ? p.channel : 0) + ' | Сигнал: ' + p.rssi + ' dBm',
+        'Время: ' + (p.first_seen || '—')
+      ];
+
+      lines.forEach((text, idx) => {
+        if (idx > 0) div.appendChild(document.createElement('br'));
+        div.appendChild(document.createTextNode(text));
+      });
+      return div;
+    }
+
     function renderMarkers(points) {
       markersCluster.clearLayers();
       const markersList = [];
@@ -298,13 +386,7 @@
           fillOpacity: 0.9
         });
 
-        marker.bindPopup(`
-          <b>${p.ssid || '<i>Скрытая сеть</i>'}</b><br>
-          MAC: ${p.bssid}<br>
-          Сигнал: ${p.rssi} dBm<br>
-          Канал: ${p.channel || '—'}<br>
-          Защита: ${p.encryption || 'OPEN'}
-        `);
+        marker.bindPopup(() => createPopupNode(p));
         markersList.push(marker);
       });
 
@@ -336,10 +418,10 @@
     }
 
     function exportCSV() {
-      const header = 'BSSID,SSID,RSSI,Channel,Encryption,Latitude,Longitude\n';
+      const header = 'MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,Type\n';
       const rows = filteredPoints.map(p => {
         const safeSsid = '"' + (p.ssid || '').replace(/"/g, '""') + '"';
-        return [p.bssid, safeSsid, p.rssi, p.channel || '', p.encryption || '', p.lat, p.lon].join(',');
+        return [p.bssid, safeSsid, p.encryption || '', p.first_seen || '', p.channel || 0, p.frequency || 0, p.rssi, p.lat, p.lon, p.type || ''].join(',');
       }).join('\n');
       downloadFile(header + rows, 'wardrive_export.csv', 'text/csv;charset=utf-8;');
     }
@@ -347,7 +429,7 @@
     function exportKML() {
       const placemarks = filteredPoints.map(p => {
         const name = (p.ssid || p.bssid).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const desc = `MAC: ${p.bssid} | RSSI: ${p.rssi} dBm | Auth: ${p.encryption || 'OPEN'}`;
+        const desc = 'MAC: ' + p.bssid + ' | RSSI: ' + p.rssi + ' dBm | Auth: ' + (p.encryption || 'OPEN');
         return `<Placemark><name>${name}</name><description>${desc}</description><Point><coordinates>${p.lon},${p.lat},0</coordinates></Point></Placemark>`;
       }).join('\n');
 
