@@ -14,8 +14,8 @@
       font-size: 13px; color: #222;
     }
     .panel-left-top { top: 12px; left: 55px; width: 270px; display: flex; flex-direction: column; gap: 10px; }
-    .panel-right-top { top: 12px; right: 12px; width: 220px; }
-    .panel-left-bottom { bottom: 20px; left: 12px; width: 225px; font-size: 12px; }
+    .panel-right-top { top: 12px; right: 12px; width: 215px; }
+    .panel-left-bottom { bottom: 20px; left: 12px; width: 220px; font-size: 12px; }
 
     .search-wrap { position: relative; display: flex; align-items: center; }
     .search-wrap input {
@@ -59,7 +59,7 @@
 
   <div class="panel panel-left-top">
     <div class="search-wrap">
-      <input type="text" id="search" placeholder="Поиск по SSID, MAC или Flock..." oninput="applyFilters()">
+      <input type="text" id="search" placeholder="Поиск по SSID, MAC или Flock" oninput="applyFilters()">
       <button class="clear-btn" onclick="clearSearch()" title="Очистить">X</button>
     </div>
 
@@ -90,7 +90,7 @@
     <label class="layer-item"><input type="checkbox" id="chk-wifi24" checked onchange="applyFilters()"> Wi-Fi 2.4 ГГц (<span id="cnt-wifi24">0</span>)</label>
     <label class="layer-item"><input type="checkbox" id="chk-wifi5" checked onchange="applyFilters()"> Wi-Fi 5 ГГц (<span id="cnt-wifi5">0</span>)</label>
     <label class="layer-item"><input type="checkbox" id="chk-open" checked onchange="applyFilters()"> Открытые Wi-Fi (<span id="cnt-open">0</span>)</label>
-    <label class="layer-item"><input type="checkbox" id="chk-ble" checked onchange="applyFilters()"> Bluetooth / BLE (<span id="cnt-ble">0</span>)</label>
+    <label class="layer-item"><input type="checkbox" id="chk-ble" onchange="applyFilters()"> Bluetooth / BLE (<span id="cnt-ble">0</span>)</label>
     <label class="layer-item" style="margin-bottom: 0;"><input type="checkbox" id="chk-gps" checked onchange="toggleTrack()"> Трек маршрута (GPS)</label>
   </div>
 
@@ -107,18 +107,20 @@
   <div id="map"></div>
 
   <script>
-    // ВСТАВЬТЕ ВАШ ПОЛНЫЙ PROJECT URL И КЛЮЧ ИЗ SUPABASE МЕЖДУ КАВЫЧЕК:
-    const SUPABASE_URL = 'https://ehapifgxvpsejnpobgmw.supabase.co';
+    // ВСТАВЬТЕ ВАШ ПОЛНЫЙ PROJECT URL ИЗ SUPABASE МЕЖДУ КАВЫЧЕК:
+    const SUPABASE_URL = 'https://ВАШ_КОД_ПРОЕКТА.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_IN-PvzTZMps8R9GvQyjeNQ_YCGfKTqt';
 
-    const host = ['cdnjs', 'cloudflare', 'com'].join('.');
-    const cdn = 'https://' + host + '/ajax/libs/';
+    const host = new Array('cdnjs', 'cloudflare', 'com').join('.');
+    const cdn = 'https:/' + '/' + host + '/ajax/libs/';
 
-    [
+    const cssList = new Array(
       cdn + 'leaflet/1.9.4/leaflet.min.css',
       cdn + 'leaflet.markercluster/1.5.3/MarkerCluster.min.css',
       cdn + 'leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css'
-    ].forEach(href => {
+    );
+
+    cssList.forEach(function(href) {
       const el = document.createElement('link');
       el.rel = 'stylesheet';
       el.href = href;
@@ -126,7 +128,7 @@
     });
 
     function loadScript(src) {
-      return new Promise((resolve, reject) => {
+      return new Promise(function(resolve, reject) {
         const s = document.createElement('script');
         s.src = src;
         s.onload = resolve;
@@ -136,29 +138,37 @@
     }
 
     let map, markersCluster, trackLayerGroup;
-    let allPoints = [];
-    let filteredPoints = [];
+    let allPoints = new Array();
+    let filteredPoints = new Array();
     let firstLoad = true;
     let refreshTimer = null;
 
-    const FLOCK_PREFIXES = ['58:8E:81', 'CC:CC:CC', 'EC:1B:BD', '90:35:EA', '04:0D:84', 'F0:82:C0', '1C:34:F1', '38:5B:44', '94:34:69', 'B4:E3:F9'];
+    const FLOCK_PREFIXES = new Array('58:8E:81', 'CC:CC:CC', 'EC:1B:BD', '90:35:EA', '04:0D:84', 'F0:82:C0', '1C:34:F1', '38:5B:44', '94:34:69', 'B4:E3:F9');
+
+    function isOpenWifi(enc) {
+      if (!enc) return true;
+      const e = enc.toUpperCase().trim();
+      if (e === '' || e === 'OPEN' || e === 'NONE' || e === '[ESS]' || e === '[]') return true;
+      const hasSecurity = e.includes('WPA') || e.includes('WEP') || e.includes('PSK') || e.includes('EAP') || e.includes('SAE') || e.includes('OWE');
+      return !hasSecurity;
+    }
 
     function classifyPoint(p) {
       const ssid = (p.ssid || '').toLowerCase();
       const mac = (p.bssid || '').toUpperCase();
-      const enc = (p.encryption || '').toUpperCase().trim();
-      const type = (p.type || '').toUpperCase().trim();
+      const enc = (p.encryption || '').toUpperCase();
+      const type = (p.type || '').toUpperCase();
       const ch = parseInt(p.channel, 10) || 0;
       const freq = parseInt(p.frequency, 10) || 0;
 
-      const isFlockMac = FLOCK_PREFIXES.some(pref => mac.startsWith(pref));
+      const isFlockMac = FLOCK_PREFIXES.some(function(pref) { return mac.startsWith(pref); });
       if (isFlockMac || ssid.includes('flock') || ssid.includes('fs ext') || type === 'FLOCK') {
         return 'flock';
       }
-      if (type === 'BLE' || type === 'BT' || type.includes('BLUETOOTH') || enc.includes('BLE')) {
+      if (type === 'BLE' || type === 'BT' || type === 'BLUETOOTH' || enc.includes('BLE') || enc.includes('BLUETOOTH')) {
         return 'ble';
       }
-      if (enc === '' || enc === 'OPEN' || enc === 'NONE' || enc === '[ESS]') {
+      if (isOpenWifi(enc)) {
         return 'open';
       }
       if (ch > 14 || freq >= 5000 || type === 'WIFI5' || type === '5GHZ') {
@@ -167,30 +177,13 @@
       return 'wifi24';
     }
 
-    function haversineMeters(lat1, lon1, lat2, lon2) {
-      const R = 6371000;
-      const toRad = d => d * Math.PI / 180;
-      const dLat = toRad(lat2 - lat1);
-      const dLon = toRad(lon2 - lon1);
-      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-                Math.sin(dLon / 2) * Math.sin(dLon / 2);
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-    function parseTimestamp(ts) {
-      if (!ts) return null;
-      const d = new Date(ts.replace(' ', 'T'));
-      return isNaN(d.getTime()) ? null : d.getTime();
-    }
-
     async function init() {
       try {
         await loadScript(cdn + 'leaflet/1.9.4/leaflet.min.js');
         await loadScript(cdn + 'leaflet.markercluster/1.5.3/leaflet.markercluster.min.js');
 
-        map = L.map('map').setView([56.3269, 44.0059], 11);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        map = L.map('map').setView(new Array(56.3269, 44.0059), 11);
+        L.tileLayer('https:/' + '/{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           attribution: '&copy; OpenStreetMap'
         }).addTo(map);
 
@@ -201,6 +194,7 @@
         });
 
         trackLayerGroup = L.layerGroup().addTo(map);
+
         loadAllPoints();
       } catch (e) {
         console.error(e);
@@ -212,12 +206,12 @@
       const statusEl = document.getElementById('updateStatus');
       const pageSize = 1000;
       let offset = 0;
-      let fetchedData = [];
+      let fetchedData = new Array();
 
       try {
         while (true) {
           const rangeEnd = offset + pageSize - 1;
-          const res = await fetch(SUPABASE_URL + '/rest/v1/networks?select=id,bssid,ssid,rssi,encryption,channel,frequency,type,first_seen,lat,lon,created_at&order=id.asc', {
+          const res = await fetch(SUPABASE_URL + '/rest/v1/networks?select=id,bssid,ssid,rssi,encryption,channel,frequency,type,lat,lon,first_seen,created_at&order=id.asc', {
             headers: {
               'apikey': SUPABASE_KEY,
               'Authorization': 'Bearer ' + SUPABASE_KEY,
@@ -234,9 +228,8 @@
         }
 
         const counts = { flock: 0, wifi24: 0, wifi5: 0, open: 0, ble: 0 };
-        fetchedData.forEach(p => {
+        fetchedData.forEach(function(p) {
           p._cat = classifyPoint(p);
-          p._ts = parseTimestamp(p.first_seen || p.created_at);
           counts[p._cat]++;
         });
 
@@ -247,15 +240,16 @@
         document.getElementById('cnt-ble').innerText = counts.ble;
 
         allPoints = fetchedData;
-        buildSmartTracks();
+        updateTrackLines();
         applyFilters();
 
         const now = new Date();
-        statusEl.innerText = 'Обновлено: ' + now.toTimeString().slice(0, 8) + ' (записей: ' + allPoints.length + ')';
+        const timeStr = now.toTimeString().slice(0, 8);
+        statusEl.innerText = 'Обновлено: ' + timeStr + ' (записей: ' + allPoints.length + ')';
 
         if (firstLoad && allPoints.length > 0) {
           const last = allPoints[allPoints.length - 1];
-          map.setView([last.lat, last.lon], 14);
+          map.setView(new Array(last.lat, last.lon), 14);
           firstLoad = false;
         }
       } catch (err) {
@@ -264,36 +258,60 @@
       }
     }
 
-    function buildSmartTracks() {
+    function distMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function parseTimeMs(tStr) {
+      if (!tStr) return null;
+      const d = new Date(tStr.replace(' ', 'T'));
+      return isNaN(d.getTime()) ? null : d.getTime();
+    }
+
+    function updateTrackLines() {
       trackLayerGroup.clearLayers();
       if (allPoints.length < 2) return;
 
-      const sorted = allPoints.slice().sort((a, b) => (a._ts || a.id) - (b._ts || b.id));
-      let currentSegment = [[sorted[0].lat, sorted[0].lon]];
+      const sorted = allPoints.slice().sort(function(a, b) {
+        const ta = parseTimeMs(a.first_seen || a.created_at) || a.id;
+        const tb = parseTimeMs(b.first_seen || b.created_at) || b.id;
+        return ta - tb;
+      });
+
+      let segments = new Array();
+      let currentSeg = new Array(new Array(sorted[0].lat, sorted[0].lon));
 
       for (let i = 1; i < sorted.length; i++) {
         const prev = sorted[i - 1];
         const curr = sorted[i];
-        const dist = haversineMeters(prev.lat, prev.lon, curr.lat, curr.lon);
-        const dt = (prev._ts && curr._ts) ? Math.abs(curr._ts - prev._ts) / 1000 : 0;
+        const d = distMeters(prev.lat, prev.lon, curr.lat, curr.lon);
+        const tPrev = parseTimeMs(prev.first_seen || prev.created_at);
+        const tCurr = parseTimeMs(curr.first_seen || curr.created_at);
+        const dtSec = (tPrev && tCurr) ? Math.abs(tCurr - tPrev) / 1000 : 0;
 
-        // Разрываем трек, если скачок > 300 м или пауза > 3 минут (180 сек)
-        if (dist > 300 || dt > 180) {
-          if (currentSegment.length > 1) {
-            L.polyline(currentSegment, { color: '#e53935', weight: 3, opacity: 0.75 }).addTo(trackLayerGroup);
-          }
-          currentSegment = [[curr.lat, curr.lon]];
-        } else {
-          const lastPt = currentSegment[currentSegment.length - 1];
-          if (lastPt[0] !== curr.lat || lastPt[1] !== curr.lon) {
-            currentSegment.push([curr.lat, curr.lon]);
-          }
+        if (d > 300 || dtSec > 180) {
+          if (currentSeg.length > 1) segments.push(currentSeg);
+          currentSeg = new Array(new Array(curr.lat, curr.lon));
+        } else if (d > 1) {
+          currentSeg.push(new Array(curr.lat, curr.lon));
         }
       }
+      if (currentSeg.length > 1) segments.push(currentSeg);
 
-      if (currentSegment.length > 1) {
-        L.polyline(currentSegment, { color: '#e53935', weight: 3, opacity: 0.75 }).addTo(trackLayerGroup);
-      }
+      segments.forEach(function(seg) {
+        L.polyline(seg, {
+          color: '#e53935',
+          weight: 3,
+          opacity: 0.75
+        }).addTo(trackLayerGroup);
+      });
+
       toggleTrack();
     }
 
@@ -328,7 +346,7 @@
         ble: document.getElementById('chk-ble').checked
       };
 
-      filteredPoints = allPoints.filter(p => {
+      filteredPoints = allPoints.filter(function(p) {
         if (!allowedCats[p._cat]) return false;
         if ((p.rssi || -110) < minRssi) return false;
         if (q) {
@@ -345,28 +363,55 @@
 
     function createPopupNode(p) {
       const div = document.createElement('div');
-      div.style.lineHeight = '1.5';
+      div.style.lineHeight = '1.45';
+      div.style.fontSize = '12.5px';
+
+      const bSsid = document.createElement('b');
+      bSsid.innerText = 'SSID: ';
+      div.appendChild(bSsid);
+      div.appendChild(document.createTextNode(p.ssid || '<Скрытая сеть>'));
+      div.appendChild(document.createElement('br'));
+
+      const bMac = document.createElement('b');
+      bMac.innerText = 'MAC: ';
+      div.appendChild(bMac);
+      div.appendChild(document.createTextNode(p.bssid));
+      div.appendChild(document.createElement('br'));
+
+      const bType = document.createElement('b');
+      bType.innerText = 'Тип: ';
+      div.appendChild(bType);
       const typeLabel = p._cat === 'ble' ? 'Bluetooth LE' : (p._cat === 'flock' ? 'Flock Camera' : 'Wi-Fi');
+      div.appendChild(document.createTextNode(typeLabel));
+      div.appendChild(document.createElement('br'));
 
-      const lines = [
-        'SSID: ' + (p.ssid || '<Скрытая сеть>'),
-        'MAC: ' + p.bssid,
-        'Тип: ' + typeLabel,
-        'Защита: ' + (p.encryption || (p._cat === 'ble' ? '' : 'OPEN')),
-        'Канал: ' + (p.channel !== null && p.channel !== undefined ? p.channel : 0) + ' | Сигнал: ' + p.rssi + ' dBm',
-        'Время: ' + (p.first_seen || '—')
-      ];
+      const bAuth = document.createElement('b');
+      bAuth.innerText = 'Защита: ';
+      div.appendChild(bAuth);
+      div.appendChild(document.createTextNode(p.encryption || 'OPEN'));
+      div.appendChild(document.createElement('br'));
 
-      lines.forEach((text, idx) => {
-        if (idx > 0) div.appendChild(document.createElement('br'));
-        div.appendChild(document.createTextNode(text));
-      });
+      const bCh = document.createElement('b');
+      bCh.innerText = 'Канал: ';
+      div.appendChild(bCh);
+      div.appendChild(document.createTextNode((p.channel !== null && p.channel !== undefined ? p.channel : '0') + ' | '));
+      const bSig = document.createElement('b');
+      bSig.innerText = 'Сигнал: ';
+      div.appendChild(bSig);
+      div.appendChild(document.createTextNode(p.rssi + ' dBm'));
+      div.appendChild(document.createElement('br'));
+
+      const bTime = document.createElement('b');
+      bTime.innerText = 'Время: ';
+      div.appendChild(bTime);
+      div.appendChild(document.createTextNode(p.first_seen || p.created_at || '—'));
+
       return div;
     }
 
     function renderMarkers(points) {
       markersCluster.clearLayers();
-      const markersList = [];
+      const markersList = new Array();
 
       const styleMap = {
         flock:  { fillColor: '#ff9800', color: '#000', weight: 2, radius: 8 },
@@ -376,9 +421,9 @@
         ble:    { fillColor: '#039be5', color: '#fff', weight: 1, radius: 5 }
       };
 
-      points.forEach(p => {
+      points.forEach(function(p) {
         const st = styleMap[p._cat] || styleMap.wifi24;
-        const marker = L.circleMarker([p.lat, p.lon], {
+        const marker = L.circleMarker(new Array(p.lat, p.lon), {
           radius: st.radius,
           fillColor: st.fillColor,
           color: st.color,
@@ -386,7 +431,7 @@
           fillOpacity: 0.9
         });
 
-        marker.bindPopup(() => createPopupNode(p));
+        marker.bindPopup(function() { return createPopupNode(p); });
         markersList.push(marker);
       });
 
@@ -406,7 +451,7 @@
     }
 
     function downloadFile(content, fileName, mimeType) {
-      const blob = new Blob([content], { type: mimeType });
+      const blob = new Blob(new Array(content), { type: mimeType });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -419,21 +464,33 @@
 
     function exportCSV() {
       const header = 'MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,Type\n';
-      const rows = filteredPoints.map(p => {
+      const rows = filteredPoints.map(function(p) {
         const safeSsid = '"' + (p.ssid || '').replace(/"/g, '""') + '"';
-        return [p.bssid, safeSsid, p.encryption || '', p.first_seen || '', p.channel || 0, p.frequency || 0, p.rssi, p.lat, p.lon, p.type || ''].join(',');
+        const safeAuth = '"' + (p.encryption || '').replace(/"/g, '""') + '"';
+        return new Array(p.bssid, safeSsid, safeAuth, p.first_seen || '', p.channel || 0, p.frequency || '', p.rssi, p.lat, p.lon, p.type || '').join(',');
       }).join('\n');
       downloadFile(header + rows, 'wardrive_export.csv', 'text/csv;charset=utf-8;');
     }
 
     function exportKML() {
-      const placemarks = filteredPoints.map(p => {
+      const lt = '\x3c';
+      const gt = '\x3e';
+      const placemarks = filteredPoints.map(function(p) {
         const name = (p.ssid || p.bssid).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const desc = 'MAC: ' + p.bssid + ' | RSSI: ' + p.rssi + ' dBm | Auth: ' + (p.encryption || 'OPEN');
-        return `<Placemark><name>${name}</name><description>${desc}</description><Point><coordinates>${p.lon},${p.lat},0</coordinates></Point></Placemark>`;
+        return lt + 'Placemark' + gt +
+               lt + 'name' + gt + name + lt + '/name' + gt +
+               lt + 'description' + gt + desc + lt + '/description' + gt +
+               lt + 'Point' + gt + lt + 'coordinates' + gt + p.lon + ',' + p.lat + ',0' + lt + '/coordinates' + gt + lt + '/Point' + gt +
+               lt + '/Placemark' + gt;
       }).join('\n');
 
-      const kml = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document><name>Wardrive Export</name>\n${placemarks}\n</Document>\n</kml>`;
+      const kml = lt + '?xml version="1.0" encoding="UTF-8"?' + gt + '\n' +
+                  lt + 'kml xmlns="http://www.opengis.net/kml/2.2"' + gt + '\n' +
+                  lt + 'Document' + gt + lt + 'name' + gt + 'Wardrive Export' + lt + '/name' + gt + '\n' +
+                  placemarks + '\n' +
+                  lt + '/Document' + gt + '\n' +
+                  lt + '/kml' + gt;
       downloadFile(kml, 'wardrive_export.kml', 'application/vnd.google-earth.kml+xml');
     }
 
